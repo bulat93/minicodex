@@ -1,0 +1,7 @@
+.minicodex/
+.env
+node_modules/
+dist/
+message-api/target/
+__pycache__/
+*.py[cod]

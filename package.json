@@ -1,0 +1,29 @@
+{
+  "name": "minicodex",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --import tsx --test tests/*.test.ts",
+    "dev": "node --env-file=.env --import tsx src/index.ts",
+    "api": "cargo run --manifest-path message-api/Cargo.toml",
+    "agent-runtime": "python3 agent-runtime/server.py",
+    "build": "tsc",
+    "start": "node --env-file=.env dist/index.js",
+    "migrate:sqlite": "node --env-file=.env --import tsx scripts/migrate-sqlite.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "devDependencies": {
+    "@testcontainers/postgresql": "^12.2.2",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "type": "module",
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}
