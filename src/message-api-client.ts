@@ -1,10 +1,61 @@
+import type { ConversationMessage } from "./agent.js";
+
+export type { ConversationMessage };
+
 const defaultMessageApiUrl = "http://127.0.0.1:8080";
 
-export async function streamMessageFromApi(
+/** Aborts the request when the API stays silent for longer than this. */
+const defaultIdleTimeoutMs = 120_000;
+
+type RawEvent = { type?: unknown; text?: unknown; error?: unknown };
+
+export type StreamUpdate =
+  | { kind: "delta"; text: string }
+  | { kind: "done" }
+  | { kind: "error"; message: string };
+
+/** Parses one Server-Sent Events frame; returns undefined when it carries no usable event. */
+export function parseStreamFrame(frame: string): StreamUpdate | undefined {
+  const data = frame
+    .split("\n")
+    .filter((line) => line.startsWith("data:"))
+    .map((line) => line.slice(5).trimStart())
+    .join("\n");
+  if (!data) return undefined;
+
+  let event: RawEvent;
+  try {
+    event = JSON.parse(data) as RawEvent;
+  } catch {
+    throw new Error("Message API прислал некорректное событие потока.");
+  }
+
+  if (event.type === "delta" && typeof event.text === "string") {
+    return { kind: "delta", text: event.text };
+  }
+  if (event.type === "error") {
+    return {
+      kind: "error",
+      message: typeof event.error === "string" ? event.error : "Ошибка потокового ответа.",
+    };
+  }
+  if (event.type === "done") {
+    return { kind: "done" };
+  }
+  return undefined;
+}
+
+function abortReason(signal: AbortSignal): Error {
+  const { reason } = signal;
+  return reason instanceof Error ? reason : new Error("Запрос к Message API прерван.");
+}
+
+async function openEventStream(
+  baseUrl: string,
   message: string,
-  onText: (text: string) => void,
-): Promise<string> {
-  const baseUrl = process.env.MESSAGE_API_URL?.trim() || defaultMessageApiUrl;
+  history: ConversationMessage[],
+  signal: AbortSignal,
+): Promise<NonNullable<Response["body"]>> {
   let response: Response;
 
   try {
@@ -14,11 +65,13 @@ export async function streamMessageFromApi(
         "content-type": "application/json",
         accept: "text/event-stream",
       },
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, history }),
+      signal,
     });
   } catch (error) {
+    if (signal.aborted) throw abortReason(signal);
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`не удалось подключиться к ${baseUrl}: ${reason}`);
+    throw new Error(`Не удалось подключиться к ${baseUrl}: ${reason}`);
   }
 
   if (!response.ok) {
@@ -29,50 +82,69 @@ export async function streamMessageFromApi(
   if (!response.body) {
     throw new Error("Message API не вернул поток ответа.");
   }
+  return response.body;
+}
 
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffered = "";
-  let reply = "";
-  let completed = false;
+export async function streamMessageFromApi(
+  message: string,
+  history: ConversationMessage[],
+  onText: (text: string) => void,
+  baseUrl = process.env.MESSAGE_API_URL?.trim() || defaultMessageApiUrl,
+  idleTimeoutMs = defaultIdleTimeoutMs,
+): Promise<string> {
+  const controller = new AbortController();
+  let idleTimer: NodeJS.Timeout | undefined;
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffered += decoder.decode(value, { stream: true });
+  // Re-armed on every chunk: long generations survive, a stalled stream does not hang the CLI.
+  const armIdleTimeout = (): void => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      const seconds = Math.round(idleTimeoutMs / 1000);
+      controller.abort(new Error(`Message API не присылал данные дольше ${seconds} с.`));
+    }, idleTimeoutMs);
+    idleTimer.unref();
+  };
 
-    let boundary = buffered.indexOf("\n\n");
-    while (boundary !== -1) {
-      const frame = buffered.slice(0, boundary);
-      buffered = buffered.slice(boundary + 2);
-      const data = frame
-        .split("\n")
-        .filter((line) => line.startsWith("data:"))
-        .map((line) => line.slice(5).trimStart())
-        .join("\n");
-      if (data) {
-        let event: { type?: unknown; text?: unknown; error?: unknown };
-        try {
-          event = JSON.parse(data) as typeof event;
-        } catch {
-          throw new Error("Message API прислал некорректное событие потока.");
-        }
-        if (event.type === "delta" && typeof event.text === "string") {
-          reply += event.text;
-          onText(event.text);
-        } else if (event.type === "error") {
-          throw new Error(typeof event.error === "string" ? event.error : "Ошибка потокового ответа.");
-        } else if (event.type === "done") {
+  try {
+    armIdleTimeout();
+    const reader = (
+      await openEventStream(baseUrl, message, history, controller.signal)
+    ).getReader();
+    const decoder = new TextDecoder();
+    let buffered = "";
+    let reply = "";
+    let completed = false;
+
+    while (true) {
+      armIdleTimeout();
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffered += decoder.decode(value, { stream: true });
+
+      let boundary = buffered.indexOf("\n\n");
+      while (boundary !== -1) {
+        const frame = buffered.slice(0, boundary);
+        buffered = buffered.slice(boundary + 2);
+        const update = parseStreamFrame(frame);
+        if (update?.kind === "delta") {
+          reply += update.text;
+          onText(update.text);
+        } else if (update?.kind === "error") {
+          throw new Error(update.message);
+        } else if (update?.kind === "done") {
           completed = true;
         }
+        if (completed) return reply;
+        boundary = buffered.indexOf("\n\n");
       }
-      if (completed) return reply;
-      boundary = buffered.indexOf("\n\n");
     }
-  }
 
-  if (!completed || !reply.trim()) {
-    throw new Error("Поток ответа завершился до получения полного ответа.");
+    if (!completed || !reply.trim()) {
+      throw new Error("Поток ответа завершился до получения полного ответа.");
+    }
+    return reply;
+  } finally {
+    clearTimeout(idleTimer);
+    controller.abort();
   }
-  return reply;
 }

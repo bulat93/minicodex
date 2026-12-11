@@ -6,8 +6,8 @@ test("sends only the current message and stores replies locally", async () => {
   const agent = new AgentSession([{ role: "user", content: "Старое сообщение" }]);
 
   assert.deepEqual(agent.recordExchange("Новый вопрос", "Ответ на: Новый вопрос"), {
-    role: "assistant",
-    content: "Ответ на: Новый вопрос",
+    user: { role: "user", content: "Новый вопрос" },
+    assistant: { role: "assistant", content: "Ответ на: Новый вопрос" },
   });
 
   assert.deepEqual(agent.getHistory(), [

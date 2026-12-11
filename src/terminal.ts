@@ -1,4 +1,6 @@
 import { stdout } from "node:process";
+import type { ConversationMessage } from "./agent.js";
+import { COMMANDS } from "./commands.js";
 
 const banner = [
   "  ╭──────────────────────────────────────────────────────────╮",
@@ -14,16 +16,40 @@ const banner = [
   "  ╰──────────────────────────────────────────────────────────╯",
 ].join("\n");
 
+function supportsColor(): boolean {
+  return Boolean(stdout.isTTY) && process.env.NO_COLOR === undefined;
+}
+
+/** One place that renders a command, so the banner and `/help` cannot drift apart. */
+function formatCommand(command: (typeof COMMANDS)[number]): string {
+  return `${command.name} — ${command.description}`;
+}
+
 export function printStartupBanner(historyCount = 0): void {
-  const useColor = Boolean(stdout.isTTY) && process.env.NO_COLOR === undefined;
-  const art = useColor ? `\u001b[96m${banner}\u001b[0m` : banner;
+  const art = supportsColor() ? `\u001b[96m${banner}\u001b[0m` : banner;
 
   console.log(art);
-  console.log("  /help — команды    /history — история    /exit — выход");
+  console.log(`  ${COMMANDS.map(formatCommand).join("    ")}`);
   if (historyCount > 0) {
     console.log(`  Загружено сообщений: ${historyCount}`);
   }
   console.log();
+}
+
+export function printHelp(): void {
+  const commands = COMMANDS.map(formatCommand).join(", ");
+  console.log(`Команды: ${commands}`);
+}
+
+export function printHistory(history: ConversationMessage[]): void {
+  if (history.length === 0) {
+    console.log("История пока пуста.");
+    return;
+  }
+
+  for (const message of history) {
+    console.log(`${message.role === "user" ? "Ты" : "MiniCodex"}: ${message.content}`);
+  }
 }
 
 export function startWaitingIndicator(): () => void {
@@ -43,7 +69,10 @@ export function startWaitingIndicator(): () => void {
 
   render();
   const timer = setInterval(render, 90);
+  let stopped = false;
   return () => {
+    if (stopped) return;
+    stopped = true;
     clearInterval(timer);
     stdout.write("\r\u001b[2K");
   };

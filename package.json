@@ -1,20 +1,30 @@
 {
   "name": "minicodex",
   "version": "1.0.0",
-  "main": "index.js",
+  "private": true,
+  "main": "dist/index.js",
+  "engines": {
+    "node": ">=22.5"
+  },
   "scripts": {
     "test": "node --import tsx --test tests/*.test.ts",
     "dev": "node --env-file=.env --import tsx src/index.ts",
     "api": "cargo run --manifest-path message-api/Cargo.toml",
     "agent-runtime": "python3 agent-runtime/server.py",
     "build": "tsc",
+    "typecheck": "tsc --noEmit",
     "start": "node --env-file=.env dist/index.js",
     "migrate:sqlite": "node --env-file=.env --import tsx scripts/migrate-sqlite.ts"
   },
-  "keywords": [],
+  "keywords": [
+    "cli",
+    "agent",
+    "llm",
+    "deepseek"
+  ],
   "author": "",
   "license": "ISC",
-  "description": "",
+  "description": "Учебный CLI-агент: TypeScript-клиент, Rust Message API и Python-рантайм с инструментами для файлов.",
   "devDependencies": {
     "@testcontainers/postgresql": "^12.2.2",
     "@types/node": "^26.6.11",

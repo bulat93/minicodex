@@ -33,9 +33,17 @@ async fn log_request(request: Request<axum::body::Body>, next: Next) -> Response
     response
 }
 
+#[derive(Deserialize, Serialize)]
+struct ConversationMessage {
+    role: String,
+    content: String,
+}
+
 #[derive(Deserialize)]
 struct MessageRequest {
     message: String,
+    #[serde(default)]
+    history: Vec<ConversationMessage>,
 }
 
 #[derive(Serialize)]
@@ -43,13 +51,16 @@ struct ErrorResponse {
     error: String,
 }
 
-async fn connect_agent_runtime(message: &str) -> Result<BufReader<TcpStream>, String> {
+async fn connect_agent_runtime(
+    message: &str,
+    history: &[ConversationMessage],
+) -> Result<BufReader<TcpStream>, String> {
     let address =
         std::env::var("AGENT_RUNTIME_ADDR").unwrap_or_else(|_| "127.0.0.1:8090".to_owned());
     let mut stream = TcpStream::connect(&address)
         .await
         .map_err(|error| format!("cannot connect to agent runtime at {address}: {error}"))?;
-    let body = serde_json::json!({"message": message}).to_string();
+    let body = serde_json::json!({"message": message, "history": history}).to_string();
     let request = format!(
         "POST /messages HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
@@ -168,7 +179,7 @@ async fn create_message(Json(payload): Json<MessageRequest>) -> Response {
             .into_response();
     }
 
-    let runtime_stream = match connect_agent_runtime(message).await {
+    let runtime_stream = match connect_agent_runtime(message, &payload.history).await {
         Ok(stream) => stream,
         Err(error) => {
             return (StatusCode::BAD_GATEWAY, Json(ErrorResponse { error })).into_response();

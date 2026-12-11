@@ -40,7 +40,7 @@ Start the Rust Message API in another terminal (`npm run api`), then start the C
 npm run dev
 ```
 
-Use `/help` for commands, `/history` to view saved messages, `/clear` to clear them, and `/exit` to quit. The CLI sends messages only to the Rust Message API. The API forwards each message to the Python agent runtime, which sends only that current message to DeepSeek; saved history stays in PostgreSQL and is not included in model requests. Text is streamed from DeepSeek to the CLI as Server-Sent Events (SSE) through the Python runtime and Rust API. The runtime listens on `127.0.0.1:8090` by default; set `AGENT_RUNTIME_HOST` and `AGENT_RUNTIME_PORT` to change its bind address. Set `AGENT_RUNTIME_ADDR` for the Rust API if the runtime uses a different address.
+Use `/help` for commands, `/history` to view saved messages, `/clear` to clear them, and `/exit` to quit. The CLI sends the conversation history and new message to the Rust Message API. The API forwards both to the Python agent runtime, which includes the history when requesting a reply from DeepSeek. Text is streamed from DeepSeek to the CLI as Server-Sent Events (SSE) through the Python runtime and Rust API. The runtime listens on `127.0.0.1:8090` by default; set `AGENT_RUNTIME_HOST` and `AGENT_RUNTIME_PORT` to change its bind address. Set `AGENT_RUNTIME_ADDR` for the Rust API if the runtime uses a different address.
 
 The runtime exposes `list_files`, `read_file`, and `edit_file` tools to DeepSeek. They work only under `AGENT_PROJECT_ROOT`; if unset, the runtime uses the directory from which it was started. They skip common generated/dependency directories and `.env` secrets, and reject symlinks. File reads are limited to 100 KB and 20,000 characters. `edit_file` replaces one exact text fragment only when it occurs once, and limits the resulting file to 100 KB. Set the project root explicitly when starting the runtime from somewhere else:
 
@@ -66,7 +66,7 @@ curl -N -X POST http://127.0.0.1:8080/messages \
   -d '{"message":"Привет"}'
 ```
 
-The request body must contain a non-empty `message` string. Use `curl -N` to disable buffering and see SSE events as they arrive. Each event has JSON data: `{"type":"delta","text":"..."}` while text is generated, followed by `{"type":"done"}`. Errors before streaming starts are returned as `502 Bad Gateway`; errors during a stream arrive as an event with `type: "error"`. The API logs each request's method, path, status, and duration to the terminal, without logging its message text.
+The request body must contain a non-empty `message` string and may include `history`, an array of `{ "role": "user" | "assistant", "content": string }` messages. Use `curl -N` to disable buffering and see SSE events as they arrive. Each event has JSON data: `{"type":"delta","text":"..."}` while text is generated, followed by `{"type":"done"}`. Errors before streaming starts are returned as `502 Bad Gateway`; errors during a stream arrive as an event with `type: "error"`. The API logs each request's method, path, status, and duration to the terminal, without logging its message text.
 
 ## Move the previous SQLite history
 

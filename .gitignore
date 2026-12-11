@@ -3,5 +3,9 @@
 node_modules/
 dist/
 message-api/target/
+scripts/**/*.js
+scripts/**/*.js.map
+scripts/**/*.d.ts
+scripts/**/*.d.ts.map
 __pycache__/
 *.py[cod]
